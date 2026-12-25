@@ -17,7 +17,7 @@ export class Coach {
   // 趕得上的水門：人跑到時機甲還沒走過。放完水就不再找
   gate() {
     const w = this.w, M = w.mech, F = w.farmer, m = this.m; if (m.g?.target || m.none) return null; const v = F.state === 'ride' ? 10 : 4.6, up = M.mode === 'walk' ? 0 : 14, ok = g => g.x > M.com.x + 30 + Math.max(0, Math.hypot(g.x - F.x, g.z - F.z) / v - up) * 5.2;
-    if (m.g && m.g.x > M.com.x + 10) return m.g; m.g = w.cl.gates.filter(g => Math.abs(g.v - 30) < 2 && ok(g)).sort((a, b) => Math.abs(a.x - F.x) - Math.abs(b.x - F.x))[0]; if (m.g?.target) return null; if (!m.g) m.none = true; return m.g || null;
+    if (m.g && m.g.x > M.com.x + 10) return m.g; m.g = w.cl.gates.filter(g => Math.abs(g.v - 30) < 2 && ok(g)).sort((a, b) => Math.abs(a.x - F.x) - Math.abs(b.x - F.x))[0]; if (m.g?.target) return null; if (!m.g && M.mode === 'walk' && !(M.grace > 3)) m.none = true; /* 它還沒站穩前，玩家跑近了就再問一次 */ return m.g || null;
   }
   toGate(g) { const F = this.w.farmer, p = { x: g.x, y: 3, z: g.z }; return Math.hypot(g.x - F.x, g.z - F.z) > 2.6 ? { id: 'gogate', text: F.state === 'ride' ? '開到水門' : '跑到水門', sub: '路邊有車可搭', at: p, go: g } : { id: 'gate', key: 'E', hold: true, text: '放水，把田泡軟', at: p, go: g }; }
   pick(side, yaw) {
@@ -30,7 +30,7 @@ export class Coach {
     const season = (s, why) => look() || (cl.power < 16 ? wait() : { id: 'sea' + s, key: s, season: s, text: why, at });
     const wait = () => ({ id: 'power', text: '等電力回來', prog: cl.power / 45, dial: true });
     // 機甲還在谷口：先試一次換季，看看會發生什麼事
-    if (M.com.x < -760) { if (!m.try && cl.season[ms] !== WINTER) return M.com.x < -850 ? season(WINTER, '試試看，換成冬天') : { id: 'come', text: '等它踏進田裡', at }; m.try ||= this.T; if (this.T - m.try < 7) return { id: 'see', text: '看，那一側開始入冬了', at }; return cl.season[ms] !== SUMMER ? season(SUMMER, '再換回夏天') : { id: 'come', text: '等它踏進田裡', prog: cl.power / 100, at }; }
+    if (M.com.x < -760) { if (!m.try && cl.season[ms] !== WINTER) return M.com.x < -850 ? { ...season(WINTER, '試試看，換成冬天'), ...(cl.power < 16 ? {} : { sub: '遙控器會叫醒氣候樁' }) } : { id: 'come', text: '等它踏進田裡', at }; m.try ||= this.T; if (this.T - m.try < 7) return { id: 'see', text: '看，氣候樁讓那一側入冬了', at }; return cl.season[ms] !== SUMMER ? season(SUMMER, '再換回夏天') : { id: 'come', text: '等它踏進田裡', prog: cl.power / 100, at }; }
     const boost = (why, prog) => { if (cl.power < 3) m.dry = true; if (cl.power > 45) m.dry = false; return m.dry ? wait() : look() || { id: 'over', key: 'R', hold: true, text: why, prog, at }; };
     const f = M.feet[M.st], calm = M.grace > 3 && this.p !== 'vine' && !(this.p === 'mud' && this.gate());
     if (calm) return { id: 'grace', text: '它剛站穩，先存電力', prog: cl.power / 100, dial: true };
