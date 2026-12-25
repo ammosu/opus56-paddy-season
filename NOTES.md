@@ -18,6 +18,12 @@
 - 效能（2560×1440 高畫質，08:48 打包版量兩次取低的）：play 10.4、farmer 9.8、mech 8.3、winter 7.2、splitw 9.0、typhoon 8.0、shore 7.2、turna 8.1、crash 8.9、crashw 9.6、bird 8.3、stepi 8.6 毫秒；最慢的一次是 crashw 14.4，仍在 16.7 以內。當時有別人在用顯示卡（量前 39–94%）。08:33 量之前使用率 0%，play 7.0–7.5、farmer 7.0–8.3。1920×1080 中低畫質是第 10 輪量的（中 6.2–6.4、低 5.8–6.2）。沒有在別的顯示卡上量過。
 - 聲音都沒有人聽過，只有離線渲染看頻譜（08:37 重跑）：沒有削波，撞地前 −32 dB、安靜 −46 dB、撞地 −10 dB。
 
+## 新手引導（2026-12-25，使用者反映「看不太懂怎麼玩」）
+- `src/coach.js`：純 JS，只看世界狀態、不改規則，一次給一個動作。招式順序在 `PLANS`；機甲學會的招會跳過。贏一次後自動關（localStorage `coach`），選單可再開；「怎麼玩」也在選單。
+- 畫面在 hud.js 的 `guide()`：提示條、閃動的季節鈕、目標標記、機甲到水源地的進度。
+- 修掉一個舊錯：機甲走近時準星落在它身後兩百公尺，看著機甲換季卻換到另一側（main.js `doAim`）。
+- 檢查：`node tests/coach.mjs`（只照提示做的人，16 局全勝、中位 221 秒）、`node tools/coach.mjs`（真鍵盤玩完整局）。都是程式模擬，不是真人。
+
 ## 架構
 - `src/sim/`：純 JS，不碰 three，Node 可直接跑。layout（地形公式，JS 與 GLSL 共用）、climate（5 m 網格狀態）、mech（平衡）、farmer、world、autoplay。
 - `src/render/`：shared（共用 uniform 與季節材質）、sky（天空＋體積雲全景，每幀更新 1/16）、ground（clipmap＋水面反射）、rice、scenery、village、mechmodel、farmermodel、fx、wave（巨浪）、growth（結局的草木）、post。
