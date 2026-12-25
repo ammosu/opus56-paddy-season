@@ -1,0 +1,12 @@
+// 量閃爍：鏡頭每格橫移 1 公分、時間照走，量「前後兩格的平均減中間那格」。node tools/flick.mjs 鏡位,鏡位 [寬 高]
+// 平順的移動在二階差裡大多抵銷，留下的是細線忽隱忽現。畫面切六條橫帶由上往下印，單位是 0–255 亮度；另存一張放大差異圖
+import { chromium } from 'playwright-core'; import { writeFileSync } from 'fs';
+const [names = 'spring,summer,autumn,winter', W = 1920, H = 1080] = process.argv.slice(2);
+const run = async n => { const b = await chromium.launch({ headless: true, executablePath: process.env.HOME + '/.cache/ms-playwright/chromium-1248/chrome-linux64/chrome', args: ['--use-angle=gl-egl', '--ignore-gpu-blocklist', '--enable-gpu', '--mute-audio'] }); try {
+  const p = await b.newPage({ viewport: { width: +W, height: +H } }); await p.goto(`http://127.0.0.1:${process.env.PORT || 5208}/?manual=1&noui=1`); await p.waitForFunction(() => window.__game?.ready, null, { timeout: 15000 });
+  const r = await p.evaluate(n => { const G = __game; G.shot(n); const S = G.SHOTS[n], c0 = S.cam, el = G.renderer.domElement, cv = document.createElement('canvas'); cv.width = el.width; cv.height = el.height; const x = cv.getContext('2d', { willReadFrequently: true }), F = []; let k = 0; G.setCam(w => { const r = c0(w), d = r[1].clone().sub(r[0]).normalize(); const o = k * .01; r[0].x += -d.z * o; r[0].z += d.x * o; r[1].x += -d.z * o; r[1].z += d.x * o; return r; });
+    for (k = 0; k < 7; k++) { G.step(1 / 60, true); x.drawImage(el, 0, 0); const d = x.getImageData(0, 0, cv.width, cv.height).data, g = new Float32Array(cv.width * cv.height); for (let i = 0; i < g.length; i++) g[i] = d[i * 4] * .3 + d[i * 4 + 1] * .59 + d[i * 4 + 2] * .11; F.push(g); }
+    const w = cv.width, h = cv.height, B = new Float64Array(6), C = new Float64Array(6), out = new Float32Array(w * h); for (let f = 1; f < 6; f++) for (let i = 0; i < w * h; i++) { const e = Math.abs((F[f - 1][i] + F[f + 1][i]) / 2 - F[f][i]); out[i] += e / 5; } for (let i = 0; i < w * h; i++) { const q = (i / w / h * 6) | 0; B[q] += out[i]; C[q]++; }
+    const im = x.createImageData(w, h); for (let i = 0; i < w * h; i++) { im.data[i * 4] = im.data[i * 4 + 1] = im.data[i * 4 + 2] = Math.min(255, out[i] * 8); im.data[i * 4 + 3] = 255; } x.putImageData(im, 0, 0); return { b: [...B].map((v, i) => v / C[i]), u: cv.toDataURL('image/jpeg', .8) }; }, n);
+  writeFileSync(`shots/cur/flick_${n}.jpg`, Buffer.from(r.u.split(',')[1], 'base64')); return n.padEnd(9) + r.b.map(v => v.toFixed(2).padStart(6)).join(' '); } finally { await b.close(); } };
+console.log('鏡位     最上 → 最下（六條橫帶）'); for (const s of await Promise.all(names.split(',').map(run))) console.log(s);

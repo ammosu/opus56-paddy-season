@@ -1,0 +1,13 @@
+// 固定鏡位一次全拍並拼總表：node tools/shots.mjs [鏡位,鏡位|all] [寬 高] [輸出總表.jpg] [網址參數]
+// 連續格：node tools/shots.mjs seq:<鏡位>:<格數>:<每格秒數>
+import { chromium } from 'playwright-core'; import { mkdirSync, writeFileSync } from 'fs'; import { execFileSync } from 'child_process';
+const [names = 'all', w = 1280, h = 720, sheet = 'shots/sheet.jpg', q = ''] = process.argv.slice(2); mkdirSync('shots/cur', { recursive: true }); const t0 = Date.now();
+export const launch = () => chromium.launch({ headless: true, executablePath: process.env.HOME + '/.cache/ms-playwright/chromium-1248/chrome-linux64/chrome', args: ['--use-angle=gl-egl', '--ignore-gpu-blocklist', '--enable-gpu', '--mute-audio'] });
+const b = await launch(); try {
+  const p = await b.newPage({ viewport: { width: +w, height: +h } }); let bad = 0; const seen = new Set(); p.on('console', m => { if (!['error', 'warning'].includes(m.type())) return; bad++; const x = m.text(); const L = x.split('\n'), e = L.filter(l => /^ERROR|^>/.test(l)).map(l => l.slice(0, 700)); const o = e.length ? (x.match(/Material (Type|Name): .*/g) || []).join(' ') + '\n' + e.join('\n') : x.slice(0, 300); if (!seen.has(o) && seen.size < 14) { seen.add(o); console.log(m.type(), o); } }); p.on('pageerror', e => { bad++; console.log('pageerror', e.stack?.slice(0, 900)); });
+  await p.goto(`http://127.0.0.1:${process.env.PORT || 5208}/?manual=1&noui=1${q}`); await p.waitForFunction(() => window.__game?.ready, null, { timeout: 15000 }); console.log('ready', Date.now() - t0, 'ms', await p.evaluate(() => { const g = __game.renderer.getContext(), e = g.getExtension('WEBGL_debug_renderer_info'); return g.getParameter(e.UNMASKED_RENDERER_WEBGL); }));
+  const files = []; const grab = async f => { const d = await p.evaluate(() => { __game.render(); return __game.renderer.domElement.toDataURL('image/jpeg', .92); }); writeFileSync(f, Buffer.from(d.split(',')[1], 'base64')); files.push(f); };
+  if (names.startsWith('seq:')) { const [, n, c, dt] = names.split(':'); await p.evaluate(n => __game.shot(n), n); for (let i = 0; i < +c; i++) { await grab(`shots/cur/${n}_${String(i).padStart(2, '0')}.jpg`); await p.evaluate(s => __game.step(s, false), +dt); } }
+  else { const all = await p.evaluate(() => Object.keys(__game.SHOTS)); for (const n of names === 'all' ? all : names.split(',')) { await p.evaluate(n => __game.shot(n), n); await grab(`shots/cur/${n}.jpg`); } }
+  if (files.length > 1) process.stdout.write(execFileSync('python3', ['-I', 'tools/sheet.py', sheet, '480', String(Math.min(4, Math.ceil(Math.sqrt(files.length)))), ...files])); console.log(files.length, '張', Date.now() - t0, 'ms，錯誤', bad);
+} finally { await b.close(); }

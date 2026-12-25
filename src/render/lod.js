@@ -1,0 +1,18 @@
+// 遠近分級：近處用細的模型，遠處葉子少而大；大塊靜態物件切成格子，讓視野與每一層影子能各自剔除
+import * as THREE from 'three';
+// 葉片類幾何的省略版：每 n 片葉留一片、放大補回面積，葉片剩兩個三角形；枝幹（aLf.y 為負）留著
+export function thin(g, n) {
+  const I = g.index.array, P = g.attributes.position.array, A = g.attributes.aLf.array, V = P.length / 3, up = new Int32Array(V).map((_, i) => i); const f = i => { while (up[i] !== i) i = up[i] = up[up[i]]; return i; };
+  for (let i = 0; i < I.length; i += 3) { const a = f(I[i]); up[f(I[i + 1])] = a; up[f(I[i + 2])] = a; } const C = new Map(); for (let i = 0; i < I.length; i += 3) { const k = f(I[i]); let c = C.get(k); if (!c) C.set(k, c = []); c.push(I[i], I[i + 1], I[i + 2]); }
+  const out = [], pos = new Float32Array(P); let c = 0; const s = Math.min(2.6, Math.sqrt(n) * 1.08);
+  for (const t of C.values()) { if (A[t[0] * 4 + 1] < -.5) { out.push(...t); continue; } if (c++ % n) continue; const v = [...new Set(t)].sort((a, b) => a - b), m = [0, 0, 0]; for (const i of v) for (let k = 0; k < 3; k++) m[k] += P[i * 3 + k] / v.length; for (const i of v) for (let k = 0; k < 3; k++) pos[i * 3 + k] = m[k] + (P[i * 3 + k] - m[k]) * s; if (v.length === 6 && t.length === 12) out.push(v[0], v[1], v[4], v[1], v[5], v[4]); else out.push(...t); }
+  const r = new THREE.BufferGeometry(); r.setAttribute('position', new THREE.BufferAttribute(pos, 3)); r.setAttribute('normal', g.attributes.normal); r.setAttribute('aLf', g.attributes.aLf); r.setIndex(out); return r;
+}
+const UP = new THREE.Vector3(0, 1, 0), M = new THREE.Matrix4(), Qt = new THREE.Quaternion(), mat4 = o => M.compose(new THREE.Vector3(o[0], o[1], o[2]), Qt.setFromAxisAngle(UP, o[3]), new THREE.Vector3(o[4], o[4], o[4]));
+export class Lod {
+  constructor(scene, g, m, list, D = [110, 260]) { this.l = list; this.D = D; this.lv = new Int8Array(list.length).fill(-1); this.mt = list.map(o => mat4(o).clone()); this.k = 0; this.x = 1e9; this.z = 0; this.im = [g, thin(g, 2), thin(g, 6)].map(q => { const im = new THREE.InstancedMesh(q, m, list.length); im.count = 0; im.castShadow = im.receiveShadow = true; im.layers.enable(1); im.frustumCulled = false; scene.add(im); return im; }); }
+  update(cam, k) { const x = cam.position.x, z = cam.position.z; if (k === this.k && Math.hypot(x - this.x, z - this.z) < 4) return; this.k = k; this.x = x; this.z = z; const n = [0, 0, 0]; let ch = false; const w = this.l.map((o, i) => { const d = Math.hypot(o[0] - x, o[2] - z, cam.position.y - o[1] - 6) / k / o[4], q = this.lv[i], h = v => (q >= 0 && q <= v ? 6 : -6); const lv = d < this.D[0] + h(0) ? 0 : d < this.D[1] + h(1) * 2 ? 1 : 2; if (lv !== q) { ch = true; this.lv[i] = lv; } return lv; }); if (!ch) return; w.forEach((v, i) => this.im[v].setMatrixAt(n[v]++, this.mt[i])); this.im.forEach((im, i) => { im.count = n[i]; im.visible = n[i] > 0; im.instanceMatrix.needsUpdate = true; }); }
+}
+// 合併好的大網格依格子拆開：頂點共用，只分索引
+export function chunk(scene, mesh, cell = 120) { const g = mesh.geometry, I = g.index.array, P = g.attributes.position.array, C = new Map(); for (let i = 0; i < I.length; i += 3) { const a = I[i] * 3, k = Math.round(P[a] / cell) + ',' + Math.round(P[a + 2] / cell); let c = C.get(k); if (!c) C.set(k, c = []); c.push(I[i], I[i + 1], I[i + 2]); }
+  for (const c of C.values()) { const q = new THREE.BufferGeometry(); for (const k in g.attributes) q.setAttribute(k, g.attributes[k]); q.setIndex(c); const b = new THREE.Box3(), v = new THREE.Vector3(); for (const i of c) b.expandByPoint(v.fromArray(P, i * 3)); q.boundingBox = b; q.boundingSphere = b.getBoundingSphere(new THREE.Sphere()); q.boundingSphere.radius += 1; const m = new THREE.Mesh(q, mesh.material); m.castShadow = mesh.castShadow; m.receiveShadow = mesh.receiveShadow; m.layers.mask = mesh.layers.mask; scene.add(m); } }

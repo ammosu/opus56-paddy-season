@@ -1,0 +1,33 @@
+// 結局：季節在倒下的機身上流轉。從正上方拍一張高度圖，在朝上的面長芒草和小樹，在邊緣垂下藤，再告訴白鷺鷥哪裡可以停
+import * as THREE from 'three';
+import * as L from '../sim/layout.js';
+import { U } from './shared.js';
+import { Leaf, leafMat } from './scenery.js';
+import { tree } from './village.js';
+import { rng, clamp, smooth } from '../sim/rng.js';
+const HALF = 78, N = 384;
+function reed(seed) { const R = rng(seed), l = new Leaf(); for (let i = 0; i < 30; i++) { const a = R() * 6.28, r = R() * .22, o = new THREE.Vector3(Math.cos(a) * r, -.08, Math.sin(a) * r), k = .20 + R() * .55; l.blade(o, new THREE.Vector3(Math.cos(a) * k, 1, Math.sin(a) * k).normalize(), .8 + R() * 1.0, .022 + R() * .014, .20 + R() * .55, R, .5, .55 + .45 * R(), 3); } return l.build(); }
+// 垂藤：一把往下掛的莖，葉子左右長
+function drape(seed) { const R = rng(seed), l = new Leaf(); for (let i = 0; i < 6; i++) { const x = (R() - .5) * 1.6, z = (R() - .5) * .5, h = .45 + R() * .55, n = 5; let p = new THREE.Vector3(x, .1, z); for (let j = 1; j <= n; j++) { const q = new THREE.Vector3(x + Math.sin(j * 1.3 + i) * .10, .1 - h * j / n, z + Math.cos(j * 1.7 + i) * .06); l.tube(p, q, .012, .010, j * .05, j * .06, -3, 3); for (let b = 0; b < 7; b++) { const o = p.clone().lerp(q, R()), a = R() * 6.28; l.blade(o, new THREE.Vector3(Math.cos(a), -.35 - R() * .5, Math.sin(a)).normalize(), .10 + R() * .10, .035, .3, R, j * .06, .5 + .5 * R(), 1); } p = q; } } return l.build(); }
+export class Growth {
+  constructor(scene) {
+    this.scene = scene; this.on = false; this.t = 0; const gm = leafMat('reed', 'fst=2.; c=(vec3(.13,.22,.05)*lw.x+vec3(.075,.17,.035)*lw.y+vec3(.40,.29,.12)*lw.z+vec3(.27,.22,.14)*lw.w)*(.65+.6*r);'), dm = leafMat('drape', 'if(r<-.5) c=vec3(.10,.11,.05); else c=(vec3(.10,.19,.04)*lw.x+vec3(.05,.13,.03)*lw.y+vec3(.26,.13,.04)*lw.z+vec3(.15,.12,.08)*lw.w)*(.6+.7*r);'), tm = leafMat('sapling', 'if(r<-.5) c=vec3(.11,.10,.09); else { c=forestTone(lw,vWP.xz*1.7+r*9.)*(.8+.7*r); if(lw.w>.3&&r<lw.w*.55&&vLf.w>.5) discard; }');
+    this.kinds = [[reed(3), gm, 640], [drape(5), dm, 200], [tree(new Leaf(), 33), tm, 16]].map(([g, m, n]) => { const im = new THREE.InstancedMesh(g, m, n); im.castShadow = im.receiveShadow = true; im.layers.enable(1); im.frustumCulled = false; im.visible = false; im.count = 0; scene.add(im); return { im, max: n, l: [] }; });
+    this.hm = new THREE.ShaderMaterial({ side: THREE.DoubleSide, vertexShader: 'varying vec3 p; void main(){ vec4 w=modelMatrix*vec4(position,1.); p=w.xyz; gl_Position=projectionMatrix*viewMatrix*w; }', fragmentShader: 'precision highp float; varying vec3 p; void main(){ vec3 n=normalize(cross(dFdx(p),dFdy(p))); gl_FragColor=vec4(p.y,abs(n.y),0.,1.); }' });
+  }
+  stop() { this.on = false; U.uMoss.value = 0; for (const k of this.kinds) { k.im.visible = false; k.l = []; } }
+  scan(R, mech, cx, cz) {
+    const rt = new THREE.WebGLRenderTarget(N, N, { type: THREE.FloatType, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter }), c = new THREE.OrthographicCamera(-HALF, HALF, HALF, -HALF, 1, 700); c.position.set(cx, 400, cz); c.up.set(0, 0, -1); c.lookAt(cx, 0, cz); c.updateMatrixWorld(); mech.g.updateMatrixWorld(true);
+    const old = []; mech.g.traverse(m => { if (m.isMesh) { old.push([m, m.material]); m.material = this.hm; } }); const cc = R.getClearColor(new THREE.Color()), ca = R.getClearAlpha(), au = R.shadowMap.autoUpdate, tg = R.getRenderTarget(); R.shadowMap.autoUpdate = false; R.setClearColor(0, 0); R.setRenderTarget(rt); R.clear(); R.render(mech.g, c); const b = new Float32Array(N * N * 4); R.readRenderTargetPixels(rt, 0, 0, N, N, b); R.setRenderTarget(tg); R.setClearColor(cc, ca); R.shadowMap.autoUpdate = au; for (const [m, q] of old) m.material = q; rt.dispose(); return b;
+  }
+  start(R, mech, w) {
+    this.stop(); const f = w.mech.fall, cx = f.ox + f.dx * 45, cz = f.oz + f.dz * 45, b = this.scan(R, mech, cx, cz), r = rng(41), px = 2 * HALF / N, Y = (i, j) => { const k = (j * N + i) * 4; return i < 0 || j < 0 || i >= N || j >= N || !b[k + 3] ? -999 : b[k]; }; const top = [];
+    for (let s = 0; s < 60000; s++) { const i = r() * N | 0, j = r() * N | 0, y = Y(i, j); if (y < -900) continue; const x = cx + (i + .5) * px - HALF, z = cz - ((j + .5) * px - HALF), g = L.groundHeight(x, z), h = y - g, ny = b[(j * N + i) * 4 + 1]; if (h < 1.2) continue; let low = y, ang = 0; for (const [a, c] of [[3, 0], [-3, 0], [0, 3], [0, -3]]) { const q = Math.max(Y(i + a, j + c), g); if (q < low) { low = q; ang = Math.atan2(-c, a); } } const flat = Math.max(Math.abs(Y(i + 1, j) - y), Math.abs(Y(i, j + 1) - y)) < .7;
+      const [G, D, T] = this.kinds; if (y - low > 4 && D.l.length < D.max) D.l.push([x, y, z, -ang + Math.PI / 2, Math.min(9, (y - low) * (.35 + r() * .5)) , 3 + r() * 15]); else if (flat && ny > .42) { if (T.l.length < T.max && r() < .02 && h > 4) T.l.push([x, y - .1, z, r() * 6.28, .45 + r() * .75, 6 + r() * 12]); else if (G.l.length < G.max) G.l.push([x, y - .05, z, r() * 6.28, .55 + r() * r() * 1.5, 1.5 + r() * 13]); } if (flat && ny > .5 && h > 4) top.push([x, y, z]); if (G.l.length >= G.max && D.l.length >= D.max && s > 30000) break; }
+    // 白鷺鷥只停在農夫這邊看得到的地方：從鏡頭往棲位拉一條線，沿路沒有比線高的機身，旁邊也沒有樹擋著
+    const [G, , T] = this.kinds, e = w.plant, ex = e.x + e.ax * 12, ez = e.z + e.az * 12, ey = L.groundHeight(ex, ez) + 3, see = p => { for (let k = .3; k < 1; k += .006) { const x = ex + (p[0] - ex) * k, z = ez + (p[2] - ez) * k; if (Math.hypot(p[0] - x, p[2] - z) < .5) break; if (Y((x - cx + HALF) / px | 0, (HALF - z + cz) / px | 0) > ey + (p[1] + .45 - ey) * k) return false; } return T.l.every(q => Math.hypot(q[0] - p[0], q[2] - p[2]) > 1 + q[4] * 2.6); };
+    this.perch = []; for (const p of top) { if (this.perch.length >= 24) break; const sp = 1.3 + r() * r() * 9; if (this.perch.every(q => Math.hypot(q[0] - p[0], q[2] - p[2]) > sp) && see(p)) this.perch.push(p); } G.l = G.l.filter(o => this.perch.every(p => Math.hypot(o[0] - p[0], o[2] - p[2]) > 1.3)); this.t = 0; this.on = true; for (const k of this.kinds) { k.im.count = k.l.length; k.im.visible = true; } this.pose();
+  }
+  pose() { const M = this.M || (this.M = new THREE.Matrix4()), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), p = new THREE.Vector3(), s = new THREE.Vector3(); this.kinds.forEach((k, n) => { k.l.forEach((o, i) => { const g = smooth(0, n === 2 ? 9 : 5, this.t - o[5]) + 1e-4; p.set(o[0], o[1], o[2]); if (n === 1) s.set(1.1 * Math.min(1, g * 2), o[4] * g, 1.1 * Math.min(1, g * 2)); else s.set(o[4] * g, o[4] * g * (.85 + .3 * (i % 7) / 6), o[4] * g); k.im.setMatrixAt(i, M.compose(p, q.setFromAxisAngle(up, o[3]), s)); }); k.im.instanceMatrix.needsUpdate = true; }); }
+  update(dt) { if (!this.on || dt <= 0) return; this.t += dt; U.uMoss.value = clamp(this.t / 24); if (this.t < 30) this.pose(); }
+}
